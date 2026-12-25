@@ -165,13 +165,17 @@ const LAYOUTS = {
   split:   'qwerasdfuiopjkl;'.split(''),
 };
 let KEYS = LAYOUTS.numbers;
-const NAMES = ['Kick','Snare','Closed hat','Open hat','Clap','Low tom','Mid tom','High tom','Rim','Cowbell','Shaker','Crash','Bass','Stab','Zap','Perc'];
+const OLD_NAMES = ['Kick','Snare','Closed hat','Open hat','Clap','Low tom','Mid tom','High tom','Rim','Cowbell','Shaker','Crash'];
+// pads 1–12: The Sesame Sessions 2 samples; pads 13–16: synthesized
+const SAMPLES = Array.from({length:12}, (_,i)=>`samples/sesame-${String(i+1).padStart(2,'0')}.wav`);
+const NAMES = [...SAMPLES.map((_,i)=>'Sesame '+String(i+1).padStart(2,'0')),'Bass','Stab','Zap','Perc'];
 const LS = 'padgrid.v1';
-let cfg = {v:3, keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
+let cfg = {v:4, keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) cfg = {...cfg, ...s, pads: cfg.pads.map((p,i)=>({...p,...(s.pads||[])[i]}))}; } catch(e){}
 if ((cfg.v|0) < 2) cfg.skin = 'dog';
 if ((cfg.v|0) < 3) { if (cfg.gap===10) cfg.gap = 4; if (cfg.rad===10) cfg.rad = 4; }   // move untouched old defaults to the new ones
-cfg.v = 3;   // new default skin for anyone with older saved settings
+if ((cfg.v|0) < 4) cfg.pads.forEach((p,i)=>{ if (p.name===OLD_NAMES[i]) p.name = NAMES[i]; });   // rename untouched old kit names
+cfg.v = 4;   // new default skin for anyone with older saved settings
 KEYS = LAYOUTS[cfg.keys] || LAYOUTS.numbers;
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch(e){ try{ localStorage.setItem(LS, JSON.stringify({...cfg,custom:null})); }catch(_){} } };
 
@@ -244,7 +248,11 @@ const KIT = [
   [.2,(o,d)=>{ const s=osc(o,'sine',1600); s.frequency.exponentialRampToValueAtTime(70,.16); chain(s,env(o,.001,.7,.17),d); s.start(); }],
   [.25,(o,d)=>{ const m=osc(o,'sine',920), mg=o.createGain(); mg.gain.value=700; const c=osc(o,'sine',460); chain(m,mg,c.frequency); chain(c,env(o,.001,.6,.2),d); m.start(); c.start(); }],
 ];
-Promise.all(KIT.map(([dur,fn])=>render(dur,fn))).then(bs=>{ bs.forEach((b,i)=>{ defaults[i]=b; if(!userLoaded[i]) buffers[i]=b; }); drawLabels(); }).catch(()=>status('This browser could not render the built-in kit — load your own samples.'));
+// synthesized sounds for the pads without a sample (13–16)
+Promise.all(KIT.slice(SAMPLES.length).map(([dur,fn])=>render(dur,fn))).then(bs=>{ bs.forEach((b,k)=>{ const i=SAMPLES.length+k; defaults[i]=b; if(!userLoaded[i]) buffers[i]=b; }); drawLabels(); }).catch(()=>status('This browser could not render the built-in sounds.'));
+// bundled samples for pads 1–12 (decoded without waiting for a click)
+const decoder = new OfflineAudioContext(2, 1, 48000);
+SAMPLES.forEach((url,i)=>fetch(url).then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decoder.decodeAudioData(ab)).then(b=>{ defaults[i]=b; if(!userLoaded[i]) buffers[i]=b; drawLabels(); }).catch(()=>status(`Couldn't load ${url}.`)));
 
 const ensureCtx = () => { if (!ctx) { ctx = new (window.AudioContext||window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination); } if (ctx.state==='suspended') ctx.resume(); };
 const led = $('led'); let ledT;
