@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pad grid</title>
+<meta name="claude:search" content="A playable 4x4 drum-pad sampler prototype, like an MPC or Launchpad, that runs in the browser. Click pads, use the keyboard or MIDI to trigger a built-in synthesized kit, or drop your own audio samples onto pads. The pads act as windows onto one square skin image that can be swapped for presets or an uploaded picture, with adjustable spacing and corner radius.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e6ddd2,#160c07);--ink:light-dark(#24150d,#efe6dc);--panel:light-dark(#f3ede6,#24170f);--pline:light-dark(#d3c4b4,#3a2a1f);--field:light-dark(#fbf8f4,#1b100a);--fline:light-dark(#c9b8a6,#4a3628);--btn:light-dark(#fbf8f4,#2e1f15);--btnh:light-dark(#efe3d6,#3d2a1d);--muted:light-dark(#6e5646,#b39c88);--dev:#2a1b12;--dev2:#3b281c;--line:#4d3628;--dim:#b69e8a;--acc:#d4903a;--acch:#e3a452;--onacc:#1b0b05;--hit:#fff4e6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+
+<style>
+html{scrollbar-gutter:stable}
+</style>
+
+<style>
+main{--sw:44px;display:flex;justify-content:center;align-items:flex-start;gap:16px;padding:28px 16px 40px}
+main.open{--sw:340px}
+.spacer{flex:0 1 var(--sw);transition:flex-basis .25s ease}
+main>.device{flex:none;width:min(644px,calc(100vw - 424px))}
+.side{flex:none;width:var(--sw);transition:width .25s ease;display:grid;grid-template-rows:auto minmax(0,1fr);gap:12px;position:sticky;top:12px;max-height:calc(100dvh - 24px)}
+#openSet{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;border:1px solid var(--fline);background:var(--btn);cursor:pointer;padding:0;color:inherit}
+#openSet svg{width:22px;height:22px}
+#openSet[aria-expanded=true]{color:var(--acc)}
+@media(max-width:760px){main,main.open{flex-wrap:wrap;--sw:100%}.spacer{display:none}main>.device{width:100%}.side{position:static;max-height:none;justify-items:end}.side aside{width:100%}}
+@media (prefers-reduced-motion:reduce){.spacer,.side{transition:none}}
+.device{background:linear-gradient(180deg,var(--dev2),var(--dev));border-radius:22px;padding:clamp(14px,3vw,26px);box-shadow:0 1px 0 #ffffff14 inset,0 24px 50px -20px #0008;color:#efe6dc}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;font-size:13px;color:var(--dim)}
+.brand{font-weight:800;color:#efe6dc;font-size:15px;letter-spacing:.01em}
+.led{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4a3426;margin-right:6px;vertical-align:1px;transition:background .08s}
+.led.on{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.grid{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap,10px);width:100%;aspect-ratio:1;user-select:none;-webkit-user-select:none;touch-action:none}
+.grid.drop::after{content:"Drop image to use as skin";position:absolute;inset:0;display:grid;place-items:center;background:#000a;border:2px dashed var(--acc);border-radius:var(--rad,8px);font-weight:700;color:#fff}
+.pad{position:relative;border:0;padding:0;aspect-ratio:1;border-radius:var(--rad,8px);cursor:pointer;overflow:hidden;
+  background-color:#111;background-image:var(--skin);background-repeat:no-repeat;background-size:var(--S) var(--S);
+  background-position:calc(var(--c) * -1 * (var(--p) + var(--gap))) calc(var(--r) * -1 * (var(--p) + var(--gap)));
+  box-shadow:0 0 0 1px #0006 inset,0 2px 0 #ffffff10;transition:transform .06s,filter .12s}
+.pad::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--hit);opacity:0;mix-blend-mode:overlay;pointer-events:none}
+.pad::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 0 var(--hit) inset;pointer-events:none}
+.pad.hit{transform:scale(.965)}
+.pad.hit::before{animation:fl .32s ease-out}
+.pad.hit::after{animation:rg .32s ease-out}
+@keyframes fl{0%{opacity:.85}100%{opacity:0}}
+@keyframes rg{0%{box-shadow:0 0 0 3px var(--hit) inset}100%{box-shadow:0 0 0 0 transparent inset}}
+.pad.sel{outline:2px solid var(--acc);outline-offset:2px}
+.pad.dz{filter:brightness(1.35)}
+.pad.empty{filter:grayscale(1) brightness(.5)}
+.pad.learn{outline:3px solid var(--acc);outline-offset:3px;animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{outline-color:transparent}}
+.wiz{display:grid;gap:4px;margin:0 0 14px;padding:12px 14px;border-radius:12px;background:#1b0f09;border:1px solid var(--line);outline:none}
+.wiz[hidden]{display:none}
+.wiz strong{font-size:16px;color:#fff}
+.wiz span{font-size:14px;color:#c4c6cc}
+.wizbar{height:4px;border-radius:2px;background:#4a3426;overflow:hidden;margin-bottom:6px}
+.wizbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.wizb{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.wizb button{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid #5a4233;background:#3b281c;color:#efe6dc;font-size:14px;font-weight:600;cursor:pointer}
+.wizb button[hidden]{display:none}
+.lab{position:absolute;left:6px;right:6px;bottom:6px;display:flex;justify-content:space-between;gap:4px;font-size:clamp(10px,1.5vw,12px);font-weight:600;line-height:1.2;pointer-events:none}
+.lab span{background:#000000a0;color:#fff;padding:2px 6px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lab span+span{flex:none;opacity:.8}
+.grid.nolab .lab{display:none}
+.note{font-size:13px;color:var(--dim);margin:12px 0 0}
+.note:empty{display:none}
+</style>
+<main id="main">
+<div class="spacer"></div>
+<section class="device" aria-label="Pad instrument">
+  <div class="bar"><span class="brand"><span class="led" id="led"></span>SESAMOOG</span><span id="midi">MIDI: off</span></div>
+  <div class="wiz" id="wiz" hidden tabindex="-1" role="status" aria-live="polite">
+    <div class="wizbar"><i id="wizBar"></i></div>
+    <strong id="wizT"></strong>
+    <span id="wizS"></span>
+    <div class="wizb"><button id="wizBack">Back</button><button id="wizSkip">Skip</button><button id="wizCancel">Cancel</button></div>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="note" id="status"></p>
+</section>
+
+<style>
+aside{display:grid;gap:16px;align-content:start;overflow-y:auto;min-height:0;width:340px}
+main:not(.open) aside{display:none}
+.panel{background:var(--panel);border:1px solid var(--pline);border-radius:16px;padding:18px}
+.panel h2{font-size:18px;margin:0 0 12px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.panel h2 small{font-size:13px;font-weight:500;color:var(--muted)}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;align-items:center;gap:10px;margin:10px 0;font-size:14px}
+.row output{text-align:end;font-variant-numeric:tabular-nums;color:var(--muted)}
+input[type=text]{width:100%;font-size:16px;padding:9px 11px;border-radius:9px;border:1px solid var(--fline);background:var(--field)}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--fline);background:var(--btn);cursor:pointer;font-weight:600;font-size:14px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc)}
+.btn:hover,#openSet:hover,.sk.up:hover{background:var(--btnh)}
+.btn.pri:hover{background:var(--acch);border-color:var(--acch)}
+.wizb button:hover{background:#4a3426}
+.pad:not(.empty):hover{filter:brightness(1.08)}
+.sk:not(.on):hover{border-color:var(--fline)}
+.skins{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sk{aspect-ratio:1;border-radius:10px;border:2px solid transparent;background-size:cover;cursor:pointer;padding:0;min-height:44px}
+.sk.on{border-color:var(--acc)}
+.sk.up{display:grid;place-items:center;background:var(--btn);border:2px dashed var(--fline);font-size:13px;font-weight:600}
+.row .dd{grid-column:2 / -1}
+.dd{width:100%;min-height:44px;font-size:16px;padding:0 10px;border-radius:9px;border:1px solid var(--fline);background:var(--field)}
+.chk{display:flex;align-items:center;gap:10px;font-size:14px;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.src{font-size:13px;color:var(--muted);margin:4px 0 0}
+</style>
+<div class="side">
+<button id="openSet" aria-controls="settings" aria-expanded="false" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+<aside id="settings" aria-label="Settings">
+  <div class="panel">
+    <h2><span>Pad <span id="pnum">1</span></span> <small id="psrc">built-in</small></h2>
+    <input type="text" id="pname" aria-label="Pad name" maxlength="24">
+    <div class="row"><label for="pgain">Volume</label><input type="range" id="pgain" min="0" max="1.5" step="0.01"><output id="ogain"></output></div>
+    <div class="row"><label for="ppitch">Pitch</label><input type="range" id="ppitch" min="-24" max="24" step="1"><output id="opitch"></output></div>
+    <div class="btns">
+      <button class="btn pri" id="load">Load sample…</button>
+      <button class="btn" id="audition">Play</button>
+      <button class="btn" id="reset">Reset pad</button>
+    </div>
+    <input type="file" id="fa" accept="audio/*" multiple hidden>
+    <p class="src">Dropping several files on a pad fills it and the pads after it. Loaded samples last until reload.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Skin <small>one square image across all pads</small></h2>
+    <div class="skins" id="skins"></div>
+    <input type="file" id="fi" accept="image/*" hidden>
+    <div class="row"><label for="gap">Pad spacing</label><input type="range" id="gap" min="0" max="28" step="1"><output id="ogap"></output></div>
+    <div class="row"><label for="rad">Corner radius</label><input type="range" id="rad" min="0" max="40" step="1"><output id="orad"></output></div>
+    <label class="chk"><input type="checkbox" id="labs"> Show pad labels</label>
+    <div class="row"><label for="keys">Keyboard</label><select id="keys" class="dd">
+      <option value="numbers">1234 · QWER · ASDF · ZXCV</option>
+      <option value="split">QWER · ASDF · UIOP · JKL;</option>
+    </select></div>
+    <p class="src">Non-square images are centre-cropped. The gaps hide the image underneath, so each pad is a window onto its part of the picture.</p>
+  </div>
+  <div class="panel">
+    <h2>MIDI <small id="midiInfo"></small></h2>
+    <p class="src" id="midiMapTxt"></p>
+    <div class="btns">
+      <button class="btn pri" id="wizStart">Set up MIDI device…</button>
+      <button class="btn" id="midiReset" hidden>Reset to default</button>
+    </div>
+  </div>
+</aside>
+</div>
+</main>
+
+<script>
+{
+/* ---------- state (shaped like future plugin state: params + per-pad data) ---------- */
+const LAYOUTS = {
+  numbers: '1234qwerasdfzxcv'.split(''),
+  split:   'qwerasdfuiopjkl;'.split(''),
+};
+let KEYS = LAYOUTS.numbers;
+const NAMES = ['Kick','Snare','Closed hat','Open hat','Clap','Low tom','Mid tom','High tom','Rim','Cowbell','Shaker','Crash','Bass','Stab','Zap','Perc'];
+const LS = 'padgrid.v1';
+let cfg = {v:3, keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
+try { const s = JSON.parse(localStorage.getItem(LS)); if (s) cfg = {...cfg, ...s, pads: cfg.pads.map((p,i)=>({...p,...(s.pads||[])[i]}))}; } catch(e){}
+if ((cfg.v|0) < 2) cfg.skin = 'dog';
+if ((cfg.v|0) < 3) { if (cfg.gap===10) cfg.gap = 4; if (cfg.rad===10) cfg.rad = 4; }   // move untouched old defaults to the new ones
+cfg.v = 3;   // new default skin for anyone with older saved settings
+KEYS = LAYOUTS[cfg.keys] || LAYOUTS.numbers;
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch(e){ try{ localStorage.setItem(LS, JSON.stringify({...cfg,custom:null})); }catch(_){} } };
+
+const buffers = new Array(16).fill(null), defaults = new Array(16).fill(null), userLoaded = new Array(16).fill(false);
+let sel = 0, ctx = null, master = null, wiz = null;
+// default MIDI map: notes 36–51 with pad 1 bottom-left (MPC convention); cfg.midi[padIndex] = note
+const DEF_MIDI = Array.from({length:16}, (_,i)=>36 + (3-(i>>2))*4 + (i&3));
+const padNotes = () => Array.isArray(cfg.midi) && cfg.midi.length===16 ? cfg.midi : DEF_MIDI;
+const NN = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName = n => n==null ? '—' : NN[n%12] + (Math.floor(n/12)-2);
+const $ = id => document.getElementById(id);
+const grid = $('grid');
+
+/* ---------- grid ---------- */
+grid.innerHTML = KEYS.map((k,i)=>`<button class="pad" data-i="${i}" style="--c:${i%4};--r:${i>>2}" aria-label="Pad ${i+1}"><span class="lab"><span></span><span>${k.toUpperCase()}</span></span></button>`).join('');
+const pads = [...grid.children];
+const layout = () => {
+  const S = grid.clientWidth, g = cfg.gap;
+  grid.style.setProperty('--S', S+'px');
+  grid.style.setProperty('--p', ((S-3*g)/4)+'px');
+};
+const ro = new ResizeObserver(layout); ro.observe(grid);
+const applySkinVars = () => {
+  grid.style.setProperty('--gap', cfg.gap+'px'); grid.style.setProperty('--rad', cfg.rad+'px');
+  grid.classList.toggle('nolab', !cfg.labels); layout();
+};
+const drawLabels = () => pads.forEach((p,i)=>{ const s = p.querySelectorAll('.lab span'); s[0].textContent = cfg.pads[i].name; s[1].textContent = wiz ? noteName(wiz.map[i]) : KEYS[i].toUpperCase(); p.classList.toggle('learn', !!wiz && wiz.i===i); p.classList.toggle('empty', !buffers[i]); p.setAttribute('aria-label', `Pad ${i+1}: ${cfg.pads[i].name}`); });
+
+/* ---------- skins ---------- */
+const PRESETS = {
+  dog: 'skins/dog.jpg',
+};
+if (!(cfg.skin in PRESETS) && cfg.skin!=='custom') cfg.skin = 'dog';   // older saved choices pointed at removed presets
+const skinURL = () => cfg.skin==='custom' && cfg.custom ? cfg.custom : PRESETS[cfg.skin] || PRESETS.dog;
+const setSkin = () => { grid.style.setProperty('--skin', `url("${skinURL()}")`); renderSkins(); };
+const renderSkins = () => {
+  const items = Object.keys(PRESETS).map(k=>`<button class="sk ${cfg.skin===k?'on':''}" data-k="${k}" aria-label="${k} skin" style="background-image:url('${PRESETS[k]}')"></button>`);
+  if (cfg.custom) items.push(`<button class="sk ${cfg.skin==='custom'?'on':''}" data-k="custom" aria-label="Your image" style="background-image:url('${cfg.custom}')"></button>`);
+  items.push(`<button class="sk up" data-k="upload">Upload…</button>`);
+  $('skins').innerHTML = items.join('');
+};
+$('skins').addEventListener('click', e=>{ const b=e.target.closest('.sk'); if(!b) return; if(b.dataset.k==='upload') return $('fi').click(); cfg.skin=b.dataset.k; setSkin(); save(); });
+const loadImage = file => new Promise((res,rej)=>{ const img=new Image(); img.onload=()=>{ const c=document.createElement('canvas'), S=1024, m=Math.min(img.width,img.height); c.width=c.height=S;
+  c.getContext('2d').drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,S,S); URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg',.88)); }; img.onerror=rej; img.src=URL.createObjectURL(file); });
+const useImage = async file => { try { cfg.custom = await loadImage(file); cfg.skin='custom'; setSkin(); save(); status(`Skin set from ${file.name}`); } catch(e){ status('That image could not be read.'); } };
+$('fi').addEventListener('change', e=>{ if(e.target.files[0]) useImage(e.target.files[0]); e.target.value=''; });
+
+/* ---------- audio ---------- */
+const SR = 44100;
+const render = (dur, fn) => { const o = new OfflineAudioContext(1, Math.ceil(SR*dur), SR); fn(o, o.destination); return o.startRendering(); };
+const noise = (o, dur) => { const b=o.createBuffer(1,Math.ceil(SR*dur),SR), d=b.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; const s=o.createBufferSource(); s.buffer=b; return s; };
+const env = (o, a, peak, dec, t=0) => { const g=o.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(peak,t+a); g.gain.exponentialRampToValueAtTime(0.0001,t+a+dec); return g; };
+const filt = (o, type, f, q=1) => { const b=o.createBiquadFilter(); b.type=type; b.frequency.value=f; b.Q.value=q; return b; };
+const osc = (o, type, f) => { const s=o.createOscillator(); s.type=type; s.frequency.value=f; return s; };
+const chain = (...n) => { for(let i=0;i<n.length-1;i++) n[i].connect(n[i+1]); return n[0]; };
+const tom = f => (o,d)=>{ const s=osc(o,'sine',f); s.frequency.exponentialRampToValueAtTime(f*.55,.3); chain(s,env(o,.002,.9,.45),d); s.start(); };
+const hat = dec => (o,d)=>{ const n=noise(o,dec+.05); chain(n,filt(o,'highpass',7000),env(o,.001,.45,dec),d); n.start(); };
+const KIT = [
+  [.6,(o,d)=>{ const s=osc(o,'sine',160); s.frequency.exponentialRampToValueAtTime(42,.16); chain(s,env(o,.002,1,.5),d); s.start(); const c=noise(o,.02); chain(c,filt(o,'highpass',3000),env(o,.001,.3,.01),d); c.start(); }],
+  [.35,(o,d)=>{ const n=noise(o,.3); chain(n,filt(o,'highpass',1200),env(o,.001,.7,.2),d); n.start(); const t=osc(o,'triangle',190); t.frequency.exponentialRampToValueAtTime(140,.1); chain(t,env(o,.001,.6,.12),d); t.start(); }],
+  [.12,hat(.05)], [.5,hat(.38)],
+  [.4,(o,d)=>{ const n=noise(o,.4), b=filt(o,'bandpass',1400,1.4), g=o.createGain(); g.gain.setValueAtTime(0,0); [0,.011,.022].forEach(t=>{g.gain.setValueAtTime(.9,t); g.gain.exponentialRampToValueAtTime(.05,t+.009);}); g.gain.setValueAtTime(.8,.033); g.gain.exponentialRampToValueAtTime(.0001,.33); chain(n,b,g,d); n.start(); }],
+  [.5,tom(95)],[.45,tom(140)],[.4,tom(200)],
+  [.1,(o,d)=>{ const s=osc(o,'square',1700); chain(s,filt(o,'bandpass',1800,3),env(o,.001,.5,.04),d); s.start(); const n=noise(o,.03); chain(n,filt(o,'highpass',2500),env(o,.001,.4,.02),d); n.start(); }],
+  [.4,(o,d)=>{ const f=filt(o,'bandpass',800,2), g=env(o,.001,.5,.32); [540,800].forEach(x=>{const s=osc(o,'square',x); s.connect(f); s.start();}); chain(f,g,d); }],
+  [.2,(o,d)=>{ const n=noise(o,.2); chain(n,filt(o,'bandpass',6500,1.5),env(o,.025,.6,.1),d); n.start(); }],
+  [1.8,(o,d)=>{ const n=noise(o,1.8); chain(n,filt(o,'highpass',4500),env(o,.002,.5,1.6),d); n.start(); }],
+  [.6,(o,d)=>{ const s=osc(o,'sawtooth',55), f=filt(o,'lowpass',900,6); f.frequency.exponentialRampToValueAtTime(120,.4); chain(s,f,env(o,.004,.8,.5),d); s.start(); }],
+  [.5,(o,d)=>{ const f=filt(o,'lowpass',2400,2), g=env(o,.004,.35,.4); f.frequency.exponentialRampToValueAtTime(500,.45); [220,261.6,329.6,392].forEach(x=>{const s=osc(o,'sawtooth',x); s.detune.value=(Math.random()-.5)*14; s.connect(f); s.start();}); chain(f,g,d); }],
+  [.2,(o,d)=>{ const s=osc(o,'sine',1600); s.frequency.exponentialRampToValueAtTime(70,.16); chain(s,env(o,.001,.7,.17),d); s.start(); }],
+  [.25,(o,d)=>{ const m=osc(o,'sine',920), mg=o.createGain(); mg.gain.value=700; const c=osc(o,'sine',460); chain(m,mg,c.frequency); chain(c,env(o,.001,.6,.2),d); m.start(); c.start(); }],
+];
+Promise.all(KIT.map(([dur,fn])=>render(dur,fn))).then(bs=>{ bs.forEach((b,i)=>{ defaults[i]=b; if(!userLoaded[i]) buffers[i]=b; }); drawLabels(); }).catch(()=>status('This browser could not render the built-in kit — load your own samples.'));
+
+const ensureCtx = () => { if (!ctx) { ctx = new (window.AudioContext||window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination); } if (ctx.state==='suspended') ctx.resume(); };
+const led = $('led'); let ledT;
+const trigger = (i, vel=1) => {
+  ensureCtx();
+  const p = pads[i]; p.classList.remove('hit'); void p.offsetWidth; p.classList.add('hit');
+  clearTimeout(p._t); p._t = setTimeout(()=>p.classList.remove('hit'), 320);
+  led.classList.add('on'); clearTimeout(ledT); ledT = setTimeout(()=>led.classList.remove('on'), 90);
+  const b = buffers[i]; if (!b) return;
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = b; s.playbackRate.value = 2 ** (cfg.pads[i].pitch/12);
+  g.gain.value = cfg.pads[i].gain * vel; s.connect(g).connect(master); s.start();
+};
+
+/* ---------- selection / pad panel ---------- */
+const showPad = () => {
+  const p = cfg.pads[sel];
+  pads.forEach((el,i)=>el.classList.toggle('sel', i===sel));
+  $('pnum').textContent = sel+1; $('psrc').textContent = userLoaded[sel] ? 'your sample' : 'built-in';
+  $('pname').value = p.name; $('pgain').value = p.gain; $('ppitch').value = p.pitch; outs();
+};
+const outs = () => { const p=cfg.pads[sel]; $('ogain').textContent = Math.round(p.gain*100)+'%'; $('opitch').textContent = (p.pitch>0?'+':'')+p.pitch; };
+$('pname').addEventListener('input', e=>{ cfg.pads[sel].name = e.target.value || `Pad ${sel+1}`; drawLabels(); save(); });
+$('pgain').addEventListener('input', e=>{ cfg.pads[sel].gain = +e.target.value; outs(); save(); });
+$('ppitch').addEventListener('input', e=>{ cfg.pads[sel].pitch = +e.target.value; outs(); save(); });
+$('audition').addEventListener('click', ()=>trigger(sel));
+$('reset').addEventListener('click', ()=>{ buffers[sel]=defaults[sel]; userLoaded[sel]=false; cfg.pads[sel]={name:NAMES[sel],gain:1,pitch:0}; drawLabels(); showPad(); save(); });
+$('load').addEventListener('click', ()=>{ ensureCtx(); $('fa').click(); });
+$('fa').addEventListener('change', e=>{ loadAudio([...e.target.files], sel); e.target.value=''; });
+
+const loadAudio = async (files, start) => {
+  ensureCtx(); let n = 0;
+  for (const [k,f] of files.slice(0,16-start).entries()) {
+    const i = start + k;
+    try { buffers[i] = await ctx.decodeAudioData(await f.arrayBuffer()); userLoaded[i]=true; cfg.pads[i].name = f.name.replace(/\.[^.]+$/,'').slice(0,24); n++; }
+    catch(e){ status(`Couldn't decode ${f.name}.`); }
+  }
+  drawLabels(); showPad(); save(); if (n) status(`Loaded ${n} sample${n>1?'s':''} from pad ${start+1}.`);
+};
+
+/* ---------- input: pointer, keys, MIDI ---------- */
+grid.addEventListener('pointerdown', e=>{ const p=e.target.closest('.pad'); if(!p) return; e.preventDefault(); const i=+p.dataset.i; sel=i; showPad(); trigger(i); });
+addEventListener('keydown', e=>{ if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&document.activeElement.type!=='range'&&document.activeElement.type!=='checkbox') return;
+  const i = KEYS.indexOf(e.key.toLowerCase()); if(i<0) return; e.preventDefault(); trigger(i); });
+/* ---------- MIDI ---------- */
+let midiInputs = 0, midiState = 'starting';   // 'ok' | 'blocked' | 'unsupported'
+const midiText = () => midiState==='ok' ? (midiInputs ? `${midiInputs} input${midiInputs>1?'s':''}` : 'no device') : midiState==='blocked' ? 'not allowed here' : midiState==='unsupported' ? 'not supported' : 'starting…';
+const showMidi = () => {
+  $('midi').textContent = 'MIDI: ' + midiText();
+  $('midiInfo').textContent = midiText();
+  const custom = Array.isArray(cfg.midi);
+  $('midiMapTxt').textContent = custom
+    ? `Custom mapping: ${padNotes().filter(n=>n!=null).length} of 16 pads assigned.`
+    : 'Default mapping: notes C1–D#2 (36–51), pad 1 at bottom left.';
+  $('midiReset').hidden = !custom;
+  if (wiz) wizDraw();
+};
+const onNote = (n, v) => {
+  if (wiz) return wizNote(n, v);
+  const i = padNotes().indexOf(n); if (i>=0) trigger(i, v/127);
+};
+if (navigator.requestMIDIAccess) navigator.requestMIDIAccess().then(m=>{
+  midiState = 'ok';
+  const hook = () => { midiInputs=0; m.inputs.forEach(inp=>{ midiInputs++; inp.onmidimessage = ev=>{ const [st,n,v]=ev.data; if((st&0xf0)===0x90 && v>0) onNote(n, v); }; }); showMidi(); };
+  hook(); m.onstatechange = hook;
+}).catch(()=>{ midiState='blocked'; showMidi(); }); else midiState='unsupported';
+
+/* ---------- MIDI setup wizard: one pad at a time, top-left to bottom-right ---------- */
+const wizEl = $('wiz');
+const wizDraw = () => {
+  const done = wiz.i >= 16;
+  $('wizT').textContent = done ? 'MIDI setup complete' : `Pad ${wiz.i+1} of 16 · ${cfg.pads[wiz.i].name}`;
+  $('wizS').textContent = done ? `${wiz.map.filter(n=>n!=null).length} pads mapped. Play away.`
+    : midiState==='blocked' ? "MIDI access isn't allowed in this view, so notes can't be received. Try the page in its own browser tab."
+    : midiState!=='ok' ? "This browser doesn't support MIDI, so notes can't be received."
+    : !midiInputs ? 'Connect a MIDI device, then press the key or pad you want here.'
+    : 'Press the key or pad on your MIDI device for the highlighted pad.';
+  $('wizBar').style.width = (Math.min(wiz.i,16)/16*100)+'%';
+  $('wizBack').hidden = done || wiz.i===0;
+  $('wizSkip').hidden = done;
+  $('wizSkip').textContent = wiz.map[wiz.i]!=null && !done ? `Skip (keep ${noteName(wiz.map[wiz.i])})` : 'Skip';
+  $('wizCancel').textContent = done ? 'Close' : 'Cancel';
+  drawLabels();
+};
+const wizStart = () => { wiz = {i:0, map:[...padNotes()]}; setDrawer(false); wizEl.hidden = false; wizDraw(); wizEl.focus(); };
+const wizEnd = () => { wiz = null; wizEl.hidden = true; drawLabels(); showMidi(); };
+const wizGo = d => { wiz.i = Math.max(0, wiz.i + d); if (wiz.i >= 16) { cfg.midi = wiz.map; save(); } wizDraw(); };
+const wizNote = (n, v) => {
+  if (wiz.i >= 16) return;
+  wiz.map = wiz.map.map(x => x===n ? null : x);   // a note can only drive one pad
+  wiz.map[wiz.i] = n; trigger(wiz.i, v/127); wizGo(1);
+};
+$('wizStart').addEventListener('click', wizStart);
+$('wizBack').addEventListener('click', ()=>wizGo(-1));
+$('wizSkip').addEventListener('click', ()=>wizGo(1));
+$('wizCancel').addEventListener('click', wizEnd);
+$('midiReset').addEventListener('click', ()=>{ cfg.midi = null; save(); showMidi(); status('MIDI mapping reset to default.'); });
+addEventListener('keydown', e=>{ if (wiz && e.key==='Escape') wizEnd(); });
+
+/* ---------- drag & drop ---------- */
+const hasType = (e,t) => [...(e.dataTransfer?.items||[])].some(it=>it.type.startsWith(t));
+grid.addEventListener('dragover', e=>{ e.preventDefault(); const p=e.target.closest('.pad');
+  pads.forEach(x=>x.classList.toggle('dz', x===p && !hasType(e,'image/')));
+  grid.classList.toggle('drop', hasType(e,'image/')); });
+grid.addEventListener('dragleave', e=>{ if(!grid.contains(e.relatedTarget)){ grid.classList.remove('drop'); pads.forEach(x=>x.classList.remove('dz')); } });
+grid.addEventListener('drop', e=>{ e.preventDefault(); grid.classList.remove('drop'); pads.forEach(x=>x.classList.remove('dz'));
+  const files=[...e.dataTransfer.files], img=files.find(f=>f.type.startsWith('image/')), aud=files.filter(f=>f.type.startsWith('audio/')||/\.(wav|aiff?|mp3|ogg|flac|m4a)$/i.test(f.name));
+  if (img) return useImage(img);
+  const p=e.target.closest('.pad'); if (p && aud.length){ sel=+p.dataset.i; loadAudio(aud, sel); } });
+
+/* ---------- skin controls ---------- */
+const bind = (id, key, fmt) => { const el=$(id), o=$('o'+id); el.value=cfg[key]; o.textContent=fmt(cfg[key]);
+  el.addEventListener('input', ()=>{ cfg[key]=+el.value; o.textContent=fmt(cfg[key]); applySkinVars(); save(); }); };
+bind('gap','gap',v=>v+'px'); bind('rad','rad',v=>v+'px');
+$('keys').value = cfg.keys;
+$('keys').addEventListener('change', e=>{ cfg.keys = e.target.value; KEYS = LAYOUTS[cfg.keys]; drawLabels(); save(); e.target.blur(); });
+$('labs').checked = cfg.labels; $('labs').addEventListener('change', e=>{ cfg.labels=e.target.checked; applySkinVars(); save(); });
+
+const status = t => { $('status').textContent = t; };
+
+/* ---------- settings drawer ---------- */
+const drawer = $('settings'), openBtn = $('openSet');
+const setDrawer = on => { $('main').classList.toggle('open', on); drawer.classList.toggle('open', on); openBtn.setAttribute('aria-expanded', on); if (!on && drawer.contains(document.activeElement)) openBtn.focus(); };
+openBtn.addEventListener('click', ()=>setDrawer(!drawer.classList.contains('open')));
+addEventListener('keydown', e=>{ if (e.key==='Escape' && drawer.classList.contains('open')) setDrawer(false); });
+
+applySkinVars(); setSkin(); drawLabels(); showPad(); showMidi();
+}
+</script>
+</body>
+</html>
