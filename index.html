@@ -50,7 +50,7 @@ main>.device{flex:none;width:min(644px,calc(100vw - 424px))}
 .pad.hit,.pad.down{transform:scale(.965)}
 .pad.hit::before{animation:fl .32s ease-out}
 .pad.hit::after{animation:rg .32s ease-out}
-@keyframes fl{0%{opacity:.85}100%{opacity:0}}
+@keyframes fl{0%{opacity:calc(.25 + .6 * var(--v,1))}100%{opacity:0}}
 @keyframes rg{0%{box-shadow:0 0 0 3px var(--hit) inset}100%{box-shadow:0 0 0 0 transparent inset}}
 .pad.sel{outline:2px solid var(--acc);outline-offset:2px}
 .pad.dz{filter:brightness(1.35)}
@@ -139,6 +139,12 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
       <option value="oneshot">Play whole sample</option>
     </select></div>
     <p class="src">"Play while held" stops the sound when you let go of the pad, key or MIDI note.</p>
+    <div class="row"><label for="vel">Touch velocity</label><select id="vel" class="dd">
+      <option value="auto">Pressure or touch size</option>
+      <option value="position">Tap position (higher = louder)</option>
+      <option value="off">Off (always full)</option>
+    </select></div>
+    <p class="src" id="velInfo">Tap a pad on a touch screen to see what it detects.</p>
   </div>
 
   <div class="panel">
@@ -179,7 +185,7 @@ const OLD_NAMES = ['Kick','Snare','Closed hat','Open hat','Clap','Low tom','Mid 
 const SAMPLES = Array.from({length:12}, (_,i)=>`samples/sesame-${String(i+1).padStart(2,'0')}.wav`);
 const NAMES = [...SAMPLES.map((_,i)=>'Sesame '+String(i+1).padStart(2,'0')),'Bass','Stab','Zap','Perc'];
 const LS = 'padgrid.v1';
-let cfg = {v:4, mode:'gate', keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
+let cfg = {v:4, mode:'gate', vel:'auto', keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) cfg = {...cfg, ...s, pads: cfg.pads.map((p,i)=>({...p,...(s.pads||[])[i]}))}; } catch(e){}
 if ((cfg.v|0) < 2) cfg.skin = 'dog';
 if ((cfg.v|0) < 3) { if (cfg.gap===10) cfg.gap = 4; if (cfg.rad===10) cfg.rad = 4; }   // move untouched old defaults to the new ones
@@ -267,7 +273,7 @@ const ensureCtx = () => { if (!ctx) { ctx = new (window.AudioContext||window.web
 const led = $('led'); let ledT;
 const trigger = (i, vel=1) => {
   ensureCtx();
-  const p = pads[i]; p.classList.remove('hit'); void p.offsetWidth; p.classList.add('hit');
+  const p = pads[i]; p.style.setProperty('--v', vel); p.classList.remove('hit'); void p.offsetWidth; p.classList.add('hit');
   clearTimeout(p._t); p._t = setTimeout(()=>p.classList.remove('hit'), 320);
   led.classList.add('on'); clearTimeout(ledT); ledT = setTimeout(()=>led.classList.remove('on'), 90);
   const b = buffers[i]; if (!b) return;
@@ -323,9 +329,29 @@ const release = id => {
 };
 const releaseAll = () => [...held.keys()].forEach(release);
 addEventListener('blur', releaseAll);
+/* touch velocity: real pressure where the screen or pen measures it, else contact size, else tap position */
+const sense = {pressure:false, size:false, avgW:0, n:0};
+const clamp = (x,a,b) => Math.min(b, Math.max(a, x));
+const realPressure = e => e.pointerType==='pen' || (e.pointerType==='touch' && e.pressure>0 && e.pressure!==.5 && e.pressure!==1);
+const touchVel = (e, pad) => {
+  if (e.pointerType==='mouse' || cfg.vel==='off') return {v:1, how:'off'};
+  if (cfg.vel==='position') { const r=pad.getBoundingClientRect(); return {v:clamp(1-(e.clientY-r.top)/r.height, .15, 1), how:'position'}; }
+  if (realPressure(e)) { sense.pressure = true; return {v:clamp(.15 + .85*Math.pow(e.pressure,.7), .15, 1), how:'pressure'}; }
+  const w = Math.max(e.width||0, e.height||0);
+  if (w > 1) {   // contact size: compare with this finger's running average
+    sense.n++; sense.avgW = sense.avgW ? sense.avgW*.9 + w*.1 : w;
+    if (sense.n > 2) { sense.size = true; return {v:clamp(.75 + (w/sense.avgW - 1)*1.5, .2, 1), how:'touch size'}; }
+  }
+  return {v:1, how:'none'};
+};
 grid.addEventListener('pointerdown', e=>{ const p=e.target.closest('.pad'); if(!p) return; e.preventDefault(); const i=+p.dataset.i;
   try { p.setPointerCapture(e.pointerId); } catch(_){}
-  sel=i; showPad(); press('p:'+e.pointerId, i); });
+  const {v, how} = touchVel(e, p);
+  if (e.pointerType!=='mouse') $('velInfo').textContent = how==='off' ? 'Velocity off' : how==='none' ? 'This screen reports no pressure or touch size' : `Last hit ${Math.round(v*100)}% (${how})`;
+  sel=i; showPad(); press('p:'+e.pointerId, i, v); });
+// pressing harder or softer while holding changes the volume (gate mode, real pressure only)
+grid.addEventListener('pointermove', e=>{ const h=held.get('p:'+e.pointerId); if(!h || !h.voice || !ctx || cfg.mode!=='gate' || cfg.vel!=='auto' || !realPressure(e)) return;
+  const v = clamp(.15 + .85*Math.pow(e.pressure,.7), .15, 1); h.voice.g.gain.setTargetAtTime(cfg.pads[h.i].gain*v, ctx.currentTime, .03); });
 for (const t of ['pointerup','pointercancel']) grid.addEventListener(t, e=>release('p:'+e.pointerId));
 addEventListener('keydown', e=>{ if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&document.activeElement.type!=='range'&&document.activeElement.type!=='checkbox') return;
   const k = e.key.toLowerCase(), i = KEYS.indexOf(k); if(i<0) return; e.preventDefault(); press('k:'+k, i); });
@@ -400,6 +426,8 @@ grid.addEventListener('drop', e=>{ e.preventDefault(); grid.classList.remove('dr
 const bind = (id, key, fmt) => { const el=$(id), o=$('o'+id); el.value=cfg[key]; o.textContent=fmt(cfg[key]);
   el.addEventListener('input', ()=>{ cfg[key]=+el.value; o.textContent=fmt(cfg[key]); applySkinVars(); save(); }); };
 bind('gap','gap',v=>v+'px'); bind('rad','rad',v=>v+'px');
+$('vel').value = cfg.vel;
+$('vel').addEventListener('change', e=>{ cfg.vel = e.target.value; save(); e.target.blur(); });
 $('mode').value = cfg.mode;
 $('mode').addEventListener('change', e=>{ cfg.mode = e.target.value; releaseAll(); save(); e.target.blur(); });
 $('keys').value = cfg.keys;
