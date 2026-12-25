@@ -47,7 +47,7 @@ main>.device{flex:none;width:min(644px,calc(100vw - 424px))}
   box-shadow:0 0 0 1px #0006 inset,0 2px 0 #ffffff10;transition:transform .06s,filter .12s}
 .pad::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--hit);opacity:0;mix-blend-mode:overlay;pointer-events:none}
 .pad::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 0 0 var(--hit) inset;pointer-events:none}
-.pad.hit{transform:scale(.965)}
+.pad.hit,.pad.down{transform:scale(.965)}
 .pad.hit::before{animation:fl .32s ease-out}
 .pad.hit::after{animation:rg .32s ease-out}
 @keyframes fl{0%{opacity:.85}100%{opacity:0}}
@@ -133,6 +133,15 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
   </div>
 
   <div class="panel">
+    <h2>Playing</h2>
+    <div class="row"><label for="mode">Pad press</label><select id="mode" class="dd">
+      <option value="gate">Play while held</option>
+      <option value="oneshot">Play whole sample</option>
+    </select></div>
+    <p class="src">"Play while held" stops the sound when you let go of the pad, key or MIDI note.</p>
+  </div>
+
+  <div class="panel">
     <h2>Skin <small>one square image across all pads</small></h2>
     <div class="skins" id="skins"></div>
     <input type="file" id="fi" accept="image/*" hidden>
@@ -170,7 +179,7 @@ const OLD_NAMES = ['Kick','Snare','Closed hat','Open hat','Clap','Low tom','Mid 
 const SAMPLES = Array.from({length:12}, (_,i)=>`samples/sesame-${String(i+1).padStart(2,'0')}.wav`);
 const NAMES = [...SAMPLES.map((_,i)=>'Sesame '+String(i+1).padStart(2,'0')),'Bass','Stab','Zap','Perc'];
 const LS = 'padgrid.v1';
-let cfg = {v:4, keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
+let cfg = {v:4, mode:'gate', keys:'numbers', skin:'dog', custom:null, gap:4, rad:4, labels:true, pads:NAMES.map(n=>({name:n,gain:1,pitch:0}))};
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) cfg = {...cfg, ...s, pads: cfg.pads.map((p,i)=>({...p,...(s.pads||[])[i]}))}; } catch(e){}
 if ((cfg.v|0) < 2) cfg.skin = 'dog';
 if ((cfg.v|0) < 3) { if (cfg.gap===10) cfg.gap = 4; if (cfg.rad===10) cfg.rad = 4; }   // move untouched old defaults to the new ones
@@ -265,6 +274,7 @@ const trigger = (i, vel=1) => {
   const s = ctx.createBufferSource(), g = ctx.createGain();
   s.buffer = b; s.playbackRate.value = 2 ** (cfg.pads[i].pitch/12);
   g.gain.value = cfg.pads[i].gain * vel; s.connect(g).connect(master); s.start();
+  return {s, g, i};
 };
 
 /* ---------- selection / pad panel ---------- */
@@ -294,9 +304,32 @@ const loadAudio = async (files, start) => {
 };
 
 /* ---------- input: pointer, keys, MIDI ---------- */
-grid.addEventListener('pointerdown', e=>{ const p=e.target.closest('.pad'); if(!p) return; e.preventDefault(); const i=+p.dataset.i; sel=i; showPad(); trigger(i); });
+/* press/release: in 'gate' mode a voice plays only while its pad is held; 'oneshot' plays the whole sample */
+const held = new Map();   // source id ("p:pointerId", "k:key", "m:note") -> {i, voice}
+const press = (id, i, vel=1) => {
+  release(id);
+  const voice = trigger(i, vel);
+  held.set(id, {i, voice});
+  pads[i].classList.add('down');
+};
+const release = id => {
+  const h = held.get(id); if (!h) return;
+  held.delete(id);
+  if (![...held.values()].some(x=>x.i===h.i)) pads[h.i].classList.remove('down');
+  if (cfg.mode!=='gate' || !h.voice || !ctx) return;
+  const t = ctx.currentTime, g = h.voice.g.gain;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t+.02);   // short fade avoids a click
+  try { h.voice.s.stop(t+.03); } catch(e){}
+};
+const releaseAll = () => [...held.keys()].forEach(release);
+addEventListener('blur', releaseAll);
+grid.addEventListener('pointerdown', e=>{ const p=e.target.closest('.pad'); if(!p) return; e.preventDefault(); const i=+p.dataset.i;
+  try { p.setPointerCapture(e.pointerId); } catch(_){}
+  sel=i; showPad(); press('p:'+e.pointerId, i); });
+for (const t of ['pointerup','pointercancel']) grid.addEventListener(t, e=>release('p:'+e.pointerId));
 addEventListener('keydown', e=>{ if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&document.activeElement.type!=='range'&&document.activeElement.type!=='checkbox') return;
-  const i = KEYS.indexOf(e.key.toLowerCase()); if(i<0) return; e.preventDefault(); trigger(i); });
+  const k = e.key.toLowerCase(), i = KEYS.indexOf(k); if(i<0) return; e.preventDefault(); press('k:'+k, i); });
+addEventListener('keyup', e=>release('k:'+e.key.toLowerCase()));
 /* ---------- MIDI ---------- */
 let midiInputs = 0, midiState = 'starting';   // 'ok' | 'blocked' | 'unsupported'
 const midiText = () => midiState==='ok' ? (midiInputs ? `${midiInputs} input${midiInputs>1?'s':''}` : 'no device') : midiState==='blocked' ? 'not allowed here' : midiState==='unsupported' ? 'not supported' : 'starting…';
@@ -312,11 +345,11 @@ const showMidi = () => {
 };
 const onNote = (n, v) => {
   if (wiz) return wizNote(n, v);
-  const i = padNotes().indexOf(n); if (i>=0) trigger(i, v/127);
+  const i = padNotes().indexOf(n); if (i>=0) press('m:'+n, i, v/127);
 };
 if (navigator.requestMIDIAccess) navigator.requestMIDIAccess().then(m=>{
   midiState = 'ok';
-  const hook = () => { midiInputs=0; m.inputs.forEach(inp=>{ midiInputs++; inp.onmidimessage = ev=>{ const [st,n,v]=ev.data; if((st&0xf0)===0x90 && v>0) onNote(n, v); }; }); showMidi(); };
+  const hook = () => { midiInputs=0; m.inputs.forEach(inp=>{ midiInputs++; inp.onmidimessage = ev=>{ const [st,n,v]=ev.data; const c=st&0xf0; if(c===0x90 && v>0) onNote(n, v); else if(c===0x80 || c===0x90) release('m:'+n); }; }); showMidi(); };
   hook(); m.onstatechange = hook;
 }).catch(()=>{ midiState='blocked'; showMidi(); }); else midiState='unsupported';
 
@@ -367,6 +400,8 @@ grid.addEventListener('drop', e=>{ e.preventDefault(); grid.classList.remove('dr
 const bind = (id, key, fmt) => { const el=$(id), o=$('o'+id); el.value=cfg[key]; o.textContent=fmt(cfg[key]);
   el.addEventListener('input', ()=>{ cfg[key]=+el.value; o.textContent=fmt(cfg[key]); applySkinVars(); save(); }); };
 bind('gap','gap',v=>v+'px'); bind('rad','rad',v=>v+'px');
+$('mode').value = cfg.mode;
+$('mode').addEventListener('change', e=>{ cfg.mode = e.target.value; releaseAll(); save(); e.target.blur(); });
 $('keys').value = cfg.keys;
 $('keys').addEventListener('change', e=>{ cfg.keys = e.target.value; KEYS = LAYOUTS[cfg.keys]; drawLabels(); save(); e.target.blur(); });
 $('labs').checked = cfg.labels; $('labs').addEventListener('change', e=>{ cfg.labels=e.target.checked; applySkinVars(); save(); });
