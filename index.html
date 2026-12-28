@@ -310,7 +310,7 @@ const held = new Map();   // source id ("p:pointerId", "k:key", "m:note") -> {i,
 const press = (id, i, vel=1) => {
   release(id);
   const voice = trigger(i, vel);
-  held.set(id, {i, voice});
+  held.set(id, {i, voice, v:vel});
   pads[i].classList.add('down');
 };
 const release = id => {
@@ -344,6 +344,11 @@ grid.addEventListener('pointerdown', e=>{ const p=e.target.closest('.pad'); if(!
   const {v, how} = touchVel(e, p);
   if (e.pointerType!=='mouse') $('velInfo').textContent = how==='off' ? 'Velocity off' : how==='none' ? 'This screen reports no pressure or touch size' : `Last hit ${Math.round(v*100)}% (${how})`;
   sel=i; showPad(); press('p:'+e.pointerId, i, v); });
+// slide: dragging a held finger or mouse onto another pad plays that pad (gaps between pads keep the current one)
+grid.addEventListener('pointermove', e=>{ const id='p:'+e.pointerId, h=held.get(id); if(!h) return;
+  const p = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pad'); if(!p || !grid.contains(p)) return;
+  const i = +p.dataset.i; if (i===h.i) return;
+  press(id, i, h.v); });
 // pressing harder or softer while holding changes the volume (gate mode, real pressure only)
 grid.addEventListener('pointermove', e=>{ const h=held.get('p:'+e.pointerId); if(!h || !h.voice || !ctx || cfg.mode!=='gate' || cfg.vel!=='auto' || !realPressure(e)) return;
   const v = clamp(.15 + .85*Math.pow(e.pressure,.7), .15, 1); h.voice.g.gain.setTargetAtTime(cfg.pads[h.i].gain*v, ctx.currentTime, .03); });
