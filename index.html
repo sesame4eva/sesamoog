@@ -9,12 +9,12 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="claude:search" content="A playable 4x4 drum-pad sampler prototype, like an MPC or Launchpad, that runs in the browser. Click pads, use the keyboard or MIDI to trigger a built-in synthesized kit, or drop your own audio samples onto pads. The pads act as windows onto one square skin image that can be swapped for presets or an uploaded picture, with adjustable spacing and corner radius.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Special+Gothic:wght@400;500;600;700&family=Special+Gothic+Expanded+One&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#e6ddd2,#160c07);--ink:light-dark(#24150d,#efe6dc);--panel:light-dark(#f3ede6,#24170f);--pline:light-dark(#d3c4b4,#3a2a1f);--field:light-dark(#fbf8f4,#1b100a);--fline:light-dark(#c9b8a6,#4a3628);--btn:light-dark(#fbf8f4,#2e1f15);--btnh:light-dark(#efe3d6,#3d2a1d);--muted:light-dark(#6e5646,#b39c88);--dev:#2a1b12;--dev2:#3b281c;--line:#4d3628;--dim:#b69e8a;--acc:#d4903a;--acch:#e3a452;--onacc:#1b0b05;--hit:#fff4e6}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Special Gothic",system-ui,sans-serif;overflow-x:clip}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -39,8 +39,10 @@ main>.device{flex:none;width:min(644px,calc(100vw - 424px))}
 @media (prefers-reduced-motion:reduce){.spacer,.side{transition:none}}
 .device{background:linear-gradient(180deg,var(--dev2),var(--dev));border-radius:22px;padding:clamp(14px,3vw,26px);box-shadow:0 1px 0 #ffffff14 inset,0 24px 50px -20px #0008;color:#efe6dc}
 .bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;font-size:13px;color:var(--dim)}
-.brand{font-weight:800;color:#efe6dc;font-size:15px;letter-spacing:.01em}
-.led{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4a3426;margin-right:6px;vertical-align:1px;transition:background .08s}
+#midi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand{flex:none}
+.brand{display:inline-flex;align-items:center;gap:10px;font-family:"Special Gothic Expanded One","Special Gothic",system-ui,sans-serif;font-weight:400;color:#efe6dc;font-size:20px;line-height:1;letter-spacing:.02em}
+.led{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4a3426;flex:none;transition:background .08s}
 .led.on{background:var(--acc);box-shadow:0 0 8px var(--acc)}
 .grid{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap,10px);width:100%;aspect-ratio:1;user-select:none;-webkit-user-select:none;touch-action:none}
 .grid.drop::after{content:"Drop image to use as skin";position:absolute;inset:0;display:grid;place-items:center;background:#000a;border:2px dashed var(--acc);border-radius:var(--rad,8px);font-weight:700;color:#fff}
@@ -138,16 +140,16 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
   <div class="panel">
     <h2>Playing</h2>
     <div class="row"><label for="mode">Pad press</label><select id="mode" class="dd">
-      <option value="gate">Play while held</option>
-      <option value="oneshot">Play whole sample</option>
+      <option value="gate">Hold to play</option>
+      <option value="oneshot">Whole sample</option>
     </select></div>
-    <p class="src">"Play while held" stops the sound when you let go of the pad, key or MIDI note.</p>
+    <p class="src">"Hold to play" stops the sound when you let go of the pad, key or MIDI note.</p>
     <div class="row"><label for="vel">Touch velocity</label><select id="vel" class="dd">
-      <option value="auto">Pressure or touch size</option>
-      <option value="position">Tap position (higher = louder)</option>
-      <option value="off">Off (always full)</option>
+      <option value="auto">Pressure/size</option>
+      <option value="position">Tap height</option>
+      <option value="off">Off</option>
     </select></div>
-    <p class="src" id="velInfo">Tap a pad on a touch screen to see what it detects.</p>
+    <p class="src" id="velInfo">Pressure/size uses how hard or how broadly you touch; tap height plays louder near the top of a pad. Tap a pad on a touch screen to see what it detects.</p>
   </div>
 
   <div class="panel">
@@ -158,9 +160,10 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
     <div class="row"><label for="rad">Corner radius</label><input type="range" id="rad" min="0" max="40" step="1"><output id="orad"></output></div>
     <label class="chk"><input type="checkbox" id="labs"> Show pad labels</label>
     <div class="row"><label for="keys">Keyboard</label><select id="keys" class="dd">
-      <option value="numbers">1234 · QWER · ASDF · ZXCV</option>
-      <option value="split">QWER · ASDF · UIOP · JKL;</option>
+      <option value="numbers">Number row</option>
+      <option value="split">Split hands</option>
     </select></div>
+    <p class="src">Number row: 1234 · QWER · ASDF · ZXCV. Split hands: QWER · ASDF · UIOP · JKL;</p>
     <p class="src">Non-square images are centre-cropped. The gaps hide the image underneath, so each pad is a window onto its part of the picture.</p>
   </div>
   <div class="panel">
@@ -246,7 +249,22 @@ $('fi').addEventListener('change', e=>{ if(e.target.files[0]) useImage(e.target.
 const decoder = new OfflineAudioContext(2, 1, 48000);
 SAMPLES.forEach((url,i)=>fetch(url).then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decoder.decodeAudioData(ab)).then(b=>{ defaults[i]=b; if(!userLoaded[i]) buffers[i]=b; drawLabels(); }).catch(()=>status(`Couldn't load ${url}.`)));
 
-const ensureCtx = () => { if (!ctx) { ctx = new (window.AudioContext||window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination); } if (ctx.state==='suspended') ctx.resume(); };
+/* iOS mutes web audio with the ringer switch unless the page says it plays media.
+   iOS 17+: the Audio Session API. Older iOS: a silent looping <audio> element started on the first tap. */
+const silentWav = (() => { const n=4410, b=new ArrayBuffer(44+n*2), v=new DataView(b), w=(o,str)=>[...str].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  w(0,'RIFF'); v.setUint32(4,36+n*2,true); w(8,'WAVEfmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,44100,true); v.setUint32(28,88200,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'})); })();
+let unmuted = false;
+const unmuteIOS = () => {
+  if (unmuted) return; unmuted = true;
+  try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; } } catch(e){}
+  const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  if (!iOS) return;
+  try { const a = new Audio(silentWav); a.loop = true; a.setAttribute('playsinline',''); a.play().catch(()=>{ unmuted = false; }); } catch(e){}
+};
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e){}
+const ensureCtx = () => { unmuteIOS(); if (!ctx) { ctx = new (window.AudioContext||window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination); } if (ctx.state==='suspended') ctx.resume(); };
 const led = $('led'); let ledT;
 const trigger = (i, vel=1) => {
   ensureCtx();
@@ -338,6 +356,7 @@ let midiInputs = 0, midiState = 'starting';   // 'ok' | 'blocked' | 'unsupported
 const midiText = () => midiState==='ok' ? (midiInputs ? `${midiInputs} input${midiInputs>1?'s':''}` : 'no device') : midiState==='blocked' ? 'not allowed here' : midiState==='unsupported' ? 'not supported' : 'starting…';
 const showMidi = () => {
   $('midi').textContent = 'MIDI: ' + midiText();
+  $('midi').title = $('midi').textContent;
   $('midiInfo').textContent = midiText();
   const custom = Array.isArray(cfg.midi);
   $('midiMapTxt').textContent = custom
