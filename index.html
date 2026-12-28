@@ -45,11 +45,6 @@ main>.device{flex:none;width:min(644px,calc(100vw - 424px))}
 .led{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4a3426;flex:none;transition:background .08s}
 .led.on{background:var(--acc);box-shadow:0 0 8px var(--acc)}
 .grid{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap,10px);width:100%;aspect-ratio:1;user-select:none;-webkit-user-select:none;touch-action:none}
-.gwrap{position:relative}
-.load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(260px,70%);padding:14px 16px;border-radius:14px;background:#1b0f09e6;color:#efe6dc;font-size:14px;display:grid;gap:10px;text-align:center;pointer-events:none;box-shadow:0 10px 30px -10px #000a;transition:opacity .4s}
-.load.done{opacity:0}
-.ltrack{height:6px;border-radius:3px;background:#4a3426;overflow:hidden}
-.ltrack i{display:block;height:100%;width:0;background:var(--acc);border-radius:3px;transition:width .15s}
 .grid.drop::after{content:"Drop image to use as skin";position:absolute;inset:0;display:grid;place-items:center;background:#000a;border:2px dashed var(--acc);border-radius:var(--rad,8px);font-weight:700;color:#fff}
 .pad{position:relative;border:0;padding:0;aspect-ratio:1;border-radius:var(--rad,8px);cursor:pointer;overflow:hidden;
   background-color:#111;background-image:var(--skin);background-repeat:no-repeat;background-size:var(--S) var(--S);
@@ -93,12 +88,7 @@ main>.device{flex:none;width:min(644px,calc(100vw - 424px))}
     <span id="wizS"></span>
     <div class="wizb"><button id="wizBack">Back</button><button id="wizSkip">Skip</button><button id="wizCancel">Cancel</button></div>
   </div>
-  <div class="gwrap">
-    <div class="grid" id="grid"></div>
-    <div class="load" id="load" role="progressbar" aria-label="Loading sounds" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <span id="loadT">Loading sounds</span><div class="ltrack"><i id="loadBar"></i></div>
-    </div>
-  </div>
+  <div class="grid" id="grid"></div>
   <p class="note" id="status"></p>
 </section>
 
@@ -257,38 +247,7 @@ $('fi').addEventListener('change', e=>{ if(e.target.files[0]) useImage(e.target.
 /* ---------- audio ---------- */
 // bundled samples (decoded without waiting for a click)
 const decoder = new OfflineAudioContext(2, 1, 48000);
-// download with progress: bytes when the server sends sizes, otherwise files finished
-const prog = SAMPLES.map(()=>({got:0, size:0, done:false}));
-let loadFailed = 0;
-const drawLoad = () => {
-  const sized = prog.every(p=>p.size>0 || p.done);
-  const frac = sized
-    ? prog.reduce((a,p)=>a+(p.done?(p.size||p.got):p.got),0) / Math.max(1, prog.reduce((a,p)=>a+(p.size||p.got),0))
-    : prog.reduce((a,p)=>a+(p.done?1:p.size?p.got/p.size:0),0) / prog.length;
-  const pct = Math.round(Math.min(1,frac)*100), n = prog.filter(p=>p.done).length;
-  $('loadBar').style.width = pct+'%'; $('load').setAttribute('aria-valuenow', pct);
-  $('loadT').textContent = n===prog.length ? (loadFailed ? `${loadFailed} sound${loadFailed>1?'s':''} couldn't load` : 'Sounds ready') : `Loading sounds… ${pct}%`;
-  if (n===prog.length) setTimeout(()=>$('load').classList.add('done'), loadFailed ? 4000 : 500);
-};
-const loadSample = async (url, i) => {
-  const p = prog[i];
-  try {
-    const r = await fetch(url); if (!r.ok) throw 0;
-    p.size = +r.headers.get('content-length') || 0;
-    let ab;
-    if (r.body && r.body.getReader) {
-      const rd = r.body.getReader(), parts = [];
-      for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); p.got += value.length; drawLoad(); }
-      const all = new Uint8Array(p.got); let o = 0; for (const c of parts) { all.set(c, o); o += c.length; }
-      ab = all.buffer;
-    } else { ab = await r.arrayBuffer(); p.got = ab.byteLength; }
-    const b = await decoder.decodeAudioData(ab);
-    defaults[i] = b; if (!userLoaded[i]) buffers[i] = b; drawLabels();
-  } catch(e) { loadFailed++; status(`Couldn't load ${url}.`); }
-  p.done = true; drawLoad();
-};
-drawLoad();
-SAMPLES.forEach(loadSample);
+SAMPLES.forEach((url,i)=>fetch(url).then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decoder.decodeAudioData(ab)).then(b=>{ defaults[i]=b; if(!userLoaded[i]) buffers[i]=b; drawLabels(); }).catch(()=>status(`Couldn't load ${url}.`)));
 
 /* iOS mutes web audio with the ringer switch unless the page says it plays media.
    iOS 17+: the Audio Session API. Older iOS: a silent looping <audio> element started on the first tap. */
@@ -306,13 +265,24 @@ const unmuteIOS = () => {
 };
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e){}
 const ensureCtx = () => { unmuteIOS(); if (!ctx) { ctx = new (window.AudioContext||window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination); } if (ctx.state==='suspended') ctx.resume(); };
+// wake the audio engine on the first touch, click or key anywhere on the page (phones need a gesture)
+const unlockEvents = ['pointerdown','touchstart','touchend','mousedown','keydown','click'];
+const unlock = () => {
+  ensureCtx();
+  try { const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); s.connect(ctx.destination); s.start(); } catch(e){}
+  if (ctx.state==='running') unlockEvents.forEach(t=>removeEventListener(t, unlock, true));
+};
+unlockEvents.forEach(t=>addEventListener(t, unlock, {capture:true, passive:true}));
 const led = $('led'); let ledT;
-const trigger = (i, vel=1) => {
+const trigger = (i, vel=1, silent=false) => {
   ensureCtx();
   const p = pads[i]; p.style.setProperty('--v', vel); p.classList.remove('hit'); void p.offsetWidth; p.classList.add('hit');
   clearTimeout(p._t); p._t = setTimeout(()=>p.classList.remove('hit'), 320);
   led.classList.add('on'); clearTimeout(ledT); ledT = setTimeout(()=>led.classList.remove('on'), 90);
-  const b = buffers[i]; if (!b) return;
+  return silent ? null : playVoice(i, vel);
+};
+const playVoice = (i, vel) => {
+  const b = buffers[i]; if (!b || !ctx) return null;
   const s = ctx.createBufferSource(), g = ctx.createGain();
   s.buffer = b; s.playbackRate.value = 2 ** (cfg.pads[i].pitch/12);
   g.gain.value = cfg.pads[i].gain * vel; s.connect(g).connect(master); s.start();
@@ -348,20 +318,31 @@ const loadAudio = async (files, start) => {
 /* ---------- input: pointer, keys, MIDI ---------- */
 /* press/release: in 'gate' mode a voice plays only while its pad is held; 'oneshot' plays the whole sample */
 const held = new Map();   // source id ("p:pointerId", "k:key", "m:note") -> {i, voice}
+const fadeStop = (voice, after=0) => {
+  const t = ctx.currentTime + after, g = voice.g.gain;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t+.02);   // short fade avoids a click
+  try { voice.s.stop(t+.03); } catch(e){}
+};
 const press = (id, i, vel=1) => {
   release(id);
-  const voice = trigger(i, vel);
-  held.set(id, {i, voice, v:vel});
+  ensureCtx();
+  const h = {i, voice:null, v:vel};
+  held.set(id, h);
   pads[i].classList.add('down');
+  if (ctx.state==='running') { h.voice = trigger(i, vel); return; }
+  trigger(i, vel, true);                       // light up now, sound once the engine is awake
+  ctx.resume().then(()=>{
+    const v = playVoice(i, vel); if (!v) return;
+    if (held.get(id)===h) h.voice = v;           // still held: normal behaviour
+    else if (cfg.mode==='gate') fadeStop(v, .15); // released already: play a short hit instead of nothing
+  }).catch(()=>{});
 };
 const release = id => {
   const h = held.get(id); if (!h) return;
   held.delete(id);
   if (![...held.values()].some(x=>x.i===h.i)) pads[h.i].classList.remove('down');
   if (cfg.mode!=='gate' || !h.voice || !ctx) return;
-  const t = ctx.currentTime, g = h.voice.g.gain;
-  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t+.02);   // short fade avoids a click
-  try { h.voice.s.stop(t+.03); } catch(e){}
+  fadeStop(h.voice);
 };
 const releaseAll = () => [...held.keys()].forEach(release);
 addEventListener('blur', releaseAll);
